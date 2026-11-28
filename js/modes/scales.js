@@ -7,6 +7,7 @@ import { drawStaff, COLORS } from '../core/staff.js';
 import { SCALES, ROOTS, CIRCLE, transpose, pcOf, midiOf, noteName, majorSignature, keyLabel, pc } from '../core/music.js';
 import { persisted, bumpProgress } from '../core/store.js';
 import { record } from '../core/stats.js';
+import { SCALE_TIPS, SCALE_FINGER } from '../core/tips.js';
 
 const GROUPS = [
   ['Grundlagen', ['major', 'minor', 'harmonic', 'melodic']],
@@ -34,6 +35,7 @@ export default {
     const msg = h('div.msg.muted');
     const kb = new Keyboard({ from: 36, to: 84 });
     const keyChips = h('div.key-chips');
+    const tipBox = h('details.tip-box', h('summary', '💡 Tipp: so ist die Tonleiter aufgebaut'), h('p.tip-txt'), h('p.tip-txt.muted', SCALE_FINGER));
     const typeSel = h('select', { onchange: () => { set.type = typeSel.value; build(); } },
       GROUPS.map(([g, list]) => h('optgroup', { label: g }, list.map(t => h('option', { value: t }, SCALES[t].name)))));
     typeSel.value = set.type;
@@ -49,7 +51,7 @@ export default {
           h('button.btn.ghost', { onclick: listen }, icon('play'), 'Anhören'),
           h('button.btn', { onclick: build }, 'Neu starten'),
           h('button.btn.primary', { onclick: nextKey }, 'Nächste Tonart', icon('skip'))),
-        paper, dots, h('div.feedback', msg), kb.el));
+        paper, dots, h('div.feedback', msg), tipBox, kb.el));
 
     ctx.setSettings(() => [
       toggle('Nächste Taste auf der Klaviatur zeigen', set.hint, v => { set.hint = v; mark(); }),
@@ -88,6 +90,7 @@ export default {
       if (Math.abs(sig) > 7) sig = 0;
       seq.sig = sig;
       title.textContent = noteName(ton) + ' ' + def.name;
+      tipBox.querySelector('.tip-txt').textContent = SCALE_TIPS[set.type] || '';
       sub.textContent = parent && sig ? `Vorzeichen wie ${keyLabel(parent)} (${Math.abs(sig)}${sig > 0 ? '♯' : '♭'})` : parent ? 'Keine Vorzeichen' : 'Mit Versetzungszeichen';
       dots.innerHTML = '';
       seq.forEach(() => dots.append(h('span')));

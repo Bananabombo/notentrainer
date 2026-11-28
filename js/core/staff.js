@@ -10,9 +10,9 @@ const ACC = { '-2': 'bb', '-1': 'b', '0': '', '1': '#', '2': '##' };
  * el: Container
  * opts.clef: 'treble' | 'bass' | 'grand'
  * opts.keySig: Vorzeichenzahl (+♯ / −♭) oder null
- * opts.notes: [{ keys: [{s, octave}], dur: 'w'|'h'|'q', color, cls, clef }]
+ * opts.notes: [{ keys: [{s, octave}], dur: 'w'|'h'|'q', color, cls, clef, text (Beschriftung unter der Note) }]
  */
-export function drawStaff(el, { clef = 'treble', keySig = null, notes = [], width, minWidth = 300, maxHeight } = {}) {
+export function drawStaff(el, { clef = 'treble', keySig = null, notes = [], width, minWidth = 300, maxHeight, freeAcc = false } = {}) {
   el.innerHTML = '';
   if (!window.Vex) { el.innerHTML = '<div class="staff-error">Notensatz konnte nicht geladen werden (Internet?)</div>'; return {}; }
   const VF = Vex.Flow;
@@ -42,6 +42,7 @@ export function drawStaff(el, { clef = 'treble', keySig = null, notes = [], widt
   const vfNotes = [];
   const byClef = {};
   for (const n of notes) {
+    if (freeAcc) for (const k in state) delete state[k]; // jede Note für sich (wie eigene Takte)
     const nClef = grand ? (n.clef || 'treble') : clef;
     const keys = n.keys.map(k => LETTERS[k.s.l].toLowerCase() + '/' + k.octave);
     const note = new VF.StaveNote({ clef: nClef, keys, duration: n.dur || 'w', auto_stem: true });
@@ -56,6 +57,11 @@ export function drawStaff(el, { clef = 'treble', keySig = null, notes = [], widt
         state[id] = k.s.a;
       }
     });
+    if (n.text) {
+      const an = new VF.Annotation(n.text).setFont('Inter, system-ui, sans-serif', 10, n.textBold ? 'bold' : 'normal').setVerticalJustification(VF.Annotation.VerticalJustify.BOTTOM);
+      if (n.color) an.setStyle({ fillStyle: n.color, strokeStyle: n.color });
+      note.addModifier(an, 0);
+    }
     if (n.color) {
       note.setStyle({ fillStyle: n.color, strokeStyle: n.color });
       note.setLedgerLineStyle({ strokeStyle: n.color, lineWidth: 1.4 });

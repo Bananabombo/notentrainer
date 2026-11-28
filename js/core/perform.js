@@ -76,7 +76,7 @@ export function scoreMarks(xmlText) {
 export function analyze({ steps, rec, pedal = [], marks, bpm = 100, setting = 1 }) {
   const own = [];
   steps.forEach((s, i) => { if (rec[i] && rec[i].t) own.push(i); });
-  const res = { notes: own.length, tempo: null, dyn: null, ped: null };
+  const res = { notes: own.length, tempo: null, dyn: null, ped: null, at: [] }; // at: Anmerkungen an Takten fürs Notenblatt
   if (own.length < 4) return res;
   const mNum = i => steps[i].mi + 1;
 
@@ -131,6 +131,7 @@ export function analyze({ steps, rec, pedal = [], marks, bpm = 100, setting = 1 
         const ok = Math.sign(delta) === Math.sign(rd) && Math.abs(delta) >= 3 * Math.min(3, Math.abs(rd));
         d.checks++; if (ok) d.good++;
         const dir = rd > 0 ? 'lauter' : 'leiser';
+        if (!ok) res.at.push({ mi: b.mi, kind: 'dyn', text: `${b.val}: ${Math.sign(delta) !== Math.sign(rd) && Math.abs(delta) >= 3 ? (rd > 0 ? 'leiser statt lauter' : 'lauter statt leiser') : 'kaum ' + dir}` });
         d.items.push({ ok, text: `T. ${b.mi + 1}: ${a.val} → ${b.val} ` + (ok ? `– deutlich ${dir} (${signed(delta)})` : Math.sign(delta) !== Math.sign(rd) && Math.abs(delta) >= 3 ? `– eher ${rd > 0 ? 'leiser' : 'lauter'} geworden (${signed(delta)})` : `– kaum ${dir} (${signed(delta)})`) });
       }
     }
@@ -149,6 +150,7 @@ export function analyze({ steps, rec, pedal = [], marks, bpm = 100, setting = 1 
             const name = wg.type === 'cresc' ? 'Crescendo' : 'Diminuendo';
             const span = wg.from.mi === wg.to.mi ? `T. ${wg.from.mi + 1}` : `T. ${wg.from.mi + 1}–${wg.to.mi + 1}`;
             d.checks++; if (ok) d.good++;
+            if (!ok) res.at.push({ mi: steps[run[0]].mi, kind: 'dyn', text: `${name} ${change * want > 1 ? 'nur angedeutet' : 'nicht hörbar'}` });
             d.items.push({ ok, text: `${name} ${span}: ` + (ok ? `gut gestaltet (${signed(change)})` : change * want > 1 ? `nur angedeutet (${signed(change)})` : `nicht hörbar (${signed(change)})`) });
           }
           run = [];
@@ -205,11 +207,11 @@ export function analyze({ steps, rec, pedal = [], marks, bpm = 100, setting = 1 
           if (k(i) >= e.k - 1e-6 && (prevK < e.k - 1e-6 || prevK > k(i))) {
             if (e.type === 'start' && !(j && downAt(rec[own[j - 1]].t + 100))) { // erstes Treten
               const dn = pedal.find(x => x.down && x.t >= rec[i].t - 400 && x.t <= next(j) + 300);
-              chk++; if (dn) { hit++; if (dn.t >= rec[i].t - 60) sync++; } else missed.push(steps[i].mi + 1);
+              chk++; if (dn) { hit++; if (dn.t >= rec[i].t - 60) sync++; } else { missed.push(steps[i].mi + 1); res.at.push({ mi: steps[i].mi, kind: 'ped', text: 'Pedal fehlt' }); }
               return;
             }
             const c = changeAround(j); chk++;
-            if (c) { hit++; if (c.sync) sync++; } else missed.push(steps[i].mi + 1);
+            if (c) { hit++; if (c.sync) sync++; } else { missed.push(steps[i].mi + 1); res.at.push({ mi: steps[i].mi, kind: 'ped', text: 'Pedalwechsel verpasst' }); }
           }
         });
       }
@@ -245,4 +247,70 @@ export function analyze({ steps, rec, pedal = [], marks, bpm = 100, setting = 1 
     res.ped = p;
   }
   return res;
+}
+
+
+/**
+ * Heatmap für das Notenblatt: je Takt Fehler und Stocken, je Schritt die falsch/zu spät getroffenen Töne.
+ * miss[i] = { n, pairs: [[gespielt, gesucht], …] } – falsche Töne, während Schritt i dran war
+ * Ergebnis kompakt (wird im Verlauf gespeichert): { m: { mi: [Schritte, Fehler-Schritte, Stocken] }, e: { ci: [midi, Anzahl] }, p: { mi: [[gespielt, gesucht, n]] } }
+ */
+export function heatmap({ steps, rec, miss, own: isOwn }) {
+  const own = [];
+  steps.forEach((s, i) => { if (rec[i] && rec[i].t) own.push(i); });
+  const out = { m: {}, e: {}, p: {} };
+  if (own.length < 4) return out;
+  // Stocken: Abstand vor dem Schritt deutlich länger als üblich
+  const iv = [];
+  for (let j = 1; j < own.length; j++) {
+    const a = own[j - 1], b = own[j], exp = steps[b].t - steps[a].t, act = (rec[b].t - rec[a].t) / 1000;
+    if (exp >= 0.04 && act > 0) iv.push({ b, exp, act, r: act / exp });
+  }
+  const m = median(iv.map(x => x.r)) || 1;
+  const slow = new Set(iv.filter(x => x.r > 1.8 * m && x.act - x.exp * m > 0.35).map(x => x.b));
+  const reached = own.length ? own[own.length - 1] : -1;
+  steps.forEach((s, i) => {
+    if (i > reached || !s.notes.some(isOwn)) return;
+    const mm = out.m[s.mi] || (out.m[s.mi] = [0, 0, 0]);
+    mm[0]++;
+    const ms = miss[i];
+    if (ms && ms.n) {
+      mm[1]++;
+      // gesuchte Töne, bei denen daneben gegriffen wurde → Notenkopf markieren
+      for (const [, want] of ms.pairs) {
+        if (want == null) continue;
+        const k = s.ci + ':' + want;
+        out.e[k] = (out.e[k] || 0) + 1;
+      }
+      const pl = out.p[s.mi] || (out.p[s.mi] = []);
+      for (const [got, want] of ms.pairs) {
+        const f = pl.find(x => x[0] === got && x[1] === want);
+        if (f) f[2]++; else pl.push([got, want, 1]);
+      }
+    }
+    if (slow.has(i)) {
+      mm[2]++;
+      const k = s.ci + ':' + (s.notes.find(isOwn) || {}).midi + ':s';
+      out.e[k] = (out.e[k] || 0) + 1;
+    }
+  });
+  for (const k in out.p) out.p[k] = out.p[k].sort((a, b) => b[2] - a[2]).slice(0, 3);
+  return out;
+}
+
+/** mehrere Heatmaps (neueste zuerst) gewichtet zusammenführen → je Takt { n, err, slow, score 0–1, pairs } */
+export function mergeHeat(list) {
+  const m = {}, e = {}, p = {};
+  list.forEach((hm, idx) => {
+    if (!hm) return;
+    const w = Math.pow(0.6, idx);
+    for (const [mi, [n, er, sl]] of Object.entries(hm.m || {})) {
+      const x = m[mi] || (m[mi] = { n: 0, err: 0, slow: 0, runs: 0 });
+      x.n += n * w; x.err += er * w; x.slow += sl * w; if (!idx) x.last = [n, er, sl];
+    }
+    for (const [k, c] of Object.entries(hm.e || {})) e[k] = (e[k] || 0) + c * w;
+    if (!idx) Object.assign(p, hm.p || {});
+  });
+  for (const x of Object.values(m)) x.score = x.n ? Math.min(1, (x.err * 1.2 + x.slow * 0.8) / x.n * 2) : 0;
+  return { m, e, p };
 }

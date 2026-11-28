@@ -6,7 +6,7 @@ import { audio, Metronome } from '../core/audio.js';
 import { Keyboard } from '../core/keyboard.js';
 import { library, account, bumpProgress, persisted, prefs } from '../core/store.js';
 import { musicXmlText } from '../core/unzip.js';
-import { scoreMarks, analyze } from '../core/perform.js';
+import { scoreMarks, analyze, heatmap, mergeHeat } from '../core/perform.js';
 import { record } from '../core/stats.js';
 import { midiName } from '../core/music.js';
 import { playOrder, measuresFromOSMD, applyFixes, describeJumps } from '../core/repeats.js';
@@ -116,7 +116,9 @@ function stepsFromOSMD(osmd, fix) {
   const ts0 = ms[0] && ms[0].ActiveTimeSignature;
   const meter = beatUnit(ts0 ? ts0.Numerator : 4, ts0 ? ts0.Denominator : 4);
   const repeats = order.length !== ms.length || order.some((m, i) => m !== i);
-  return { steps, bpm, beats, meter, repeats, playedMeasures: order.length, jumps: info ? describeJumps(info) : null, measures: ms.length };
+  let fifths = 0;
+  try { for (const se of ms[0].FirstInstructionsStaffEntries) for (const ins of se ? se.Instructions : []) if (typeof ins.Key === 'number') fifths = ins.Key; } catch {}
+  return { steps, bpm, beats, meter, fifths, repeats, playedMeasures: order.length, jumps: info ? describeJumps(info) : null, measures: ms.length };
 }
 function beatUnit(num, den) {
   if (den === 8 && num % 3 === 0 && num >= 6) return { unit: 3 / 8, perBar: num / 3 };
@@ -141,7 +143,9 @@ function cursorPositions(osmd) {
         const top = sy + l0.PositionAndShape.RelativePosition.y, bot = sy + l1.PositionAndShape.RelativePosition.y + l1.StaffHeight;
         const pm = best.parentMeasure.PositionAndShape;
         if (!systems.has(sys)) systems.set(sys, systems.size);
-        p = { x: best.PositionAndShape.AbsolutePosition.x * u, top: top * u, h: (bot - top) * u, mx: pm.AbsolutePosition.x * u, mw: pm.Size.width * u, sys: systems.get(sys) };
+        p = { x: best.PositionAndShape.AbsolutePosition.x * u, top: top * u, h: (bot - top) * u, mx: pm.AbsolutePosition.x * u, mw: pm.Size.width * u, sys: systems.get(sys), mi: c.Iterator.CurrentMeasureIndex };
+        // grafische Noten (für die Heatmap: Notenköpfe einfärben)
+        try { p.notes = c.GNotesUnderCursor().filter(g => g && g.sourceNote && g.sourceNote.Pitch && !g.sourceNote.isRest()).map(g => ({ midi: g.sourceNote.halfTone + 12, g })); } catch { p.notes = []; }
       }
     } catch {}
     out.push(p || prev || { x: 0, top: 0, h: 0, mx: 0, mw: 0, sys: 0 });
@@ -283,14 +287,30 @@ const sessions = persisted('library.sessions', {});
 const PLAYER_ICONS = {
   volume: '<path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/>',
   keys: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 5v9M12 5v9M16 5v9M8 14v5M12 14v5M16 14v5"/>',
-  focus: '<path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/><path d="M8 10h8M8 14h5"/>'
+  focus: '<path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/><path d="M8 10h8M8 14h5"/>',
+  heat: '<rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="9.5" y="4" width="5" height="16" rx="1.5"/><rect x="16" y="4" width="5" height="16" rx="1.5"/><path d="M5.5 8h0M12 13h0M18.5 10h0" stroke-width="3"/>'
 };
+// Heatmap-Farbe: 0 = sitzt (grün) … 1 = sitzt noch nicht (rot)
+const heatColor = (v, a = 0.28) => `hsla(${Math.round(130 - 125 * Math.min(1, v))}, 78%, 46%, ${a})`;
 const picon = name => { const el = h('span.icon'); el.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${PLAYER_ICONS[name]}</svg>`; return el; };
+
+/** kurze Anmerkungen zu einem Takt der Heatmap */
+function measureNotes(hm, mi, x, flat) {
+  const nm = m => midiName(m, flat).replace(/-?\d+$/, '');
+  const out = [];
+  const pairs = (hm.p && hm.p[mi]) || [];
+  if (pairs.length) out.push(pairs.slice(0, 2).map(([g, w, c]) => `${nm(g)} statt ${nm(w)}${c > 1 ? ` (${c}×)` : ''}`).join(', '));
+  else if (x.err >= 0.5) out.push('daneben gegriffen');
+  if (x.slow >= 0.5) out.push(x.slow >= 1.5 ? 'stockt mehrfach' : 'stockt');
+  const at = [...new Set((hm.at || []).filter(a => a.mi === +mi).map(a => a.text))];
+  out.push(...at.slice(0, 2));
+  return x.score >= 0.15 || at.length ? out : [];
+}
 
 function player(root, ctx, id) {
   let song = null, steps = [], view = null, mode = 'idle', pos = 0, hand = 'both', tempo = 1, playTimer = null, raf = 0, destroyed = false;
   let satisfied = new Set(), stats = { ok: 0, bad: 0 }, startClock = 0, startT = 0, scheduled = [];
-  let rec = [], pedalEv = [], marks = null, anyMidi = false, pendingOther = [];
+  let rec = [], pedalEv = [], marks = null, anyMidi = false, pendingOther = [], miss = [];
   // Einhand-Üben: geschätztes Spieltempo (Partiturzeit pro Echtzeit), danach richtet sich die Begleithand
   let rate = 1, lastOwn = -1;
   const pace = () => hand === 'both' ? tempo : rate;
@@ -314,6 +334,7 @@ function player(root, ctx, id) {
   const kbBtn = h('button.btn.ghost.toggle-btn', { onclick: () => setKeyboard(!showKb), hidden: true, title: 'Klaviatur ein/aus' }, picon('keys'), 'Klaviatur');
   const focusBtn = h('button.btn.ghost.toggle-btn', { onclick: () => setFocus(!document.body.classList.contains('focus-mode')), hidden: true, title: 'Nur die Noten anzeigen' }, picon('focus'), 'Notenansicht');
   const histBtn = h('button.btn.ghost.sec', { onclick: () => historySheet(), hidden: true }, icon('chart'), 'Verlauf');
+  const heatBtn = h('button.btn.ghost.toggle-btn.sec', { onclick: () => toggleHeat(), hidden: true, title: 'Schwachstellen auf dem Notenblatt' }, picon('heat'), 'Schwachstellen');
   const exportBtn = h('button.btn.ghost.sec', { onclick: exportMidi, hidden: true }, icon('download'), 'MIDI');
   const origBtn = h('button.btn.ghost.sec', { onclick: () => showOriginal(), hidden: true }, icon('eye'), 'Original');
   const editBtn = h('button.btn.ghost.sec', { onclick: () => go('#/library/' + id + '/edit'), hidden: true }, icon('edit'), 'Bearbeiten');
@@ -325,7 +346,7 @@ function player(root, ctx, id) {
     h('div.player-bar', playBtn, practiceBtn, handSeg,
       h('label.tempo', icon('metronome'), tempoIn, tempoLabel), metroBtn,
       h('label.tempo.vol', picon('volume'), volIn),
-      h('span.spacer'), kbBtn, focusBtn, histBtn, editBtn, jumpBtn, origBtn, exportBtn),
+      h('span.spacer'), kbBtn, focusBtn, heatBtn, histBtn, editBtn, jumpBtn, origBtn, exportBtn),
     timeline, display,
     h('div.feedback', msg, pedalPill, h('div.stats', { style: { gridTemplateColumns: 'repeat(3, minmax(70px, 1fr))', flex: '0 0 auto' } },
       h('div.stat', okEl, h('div.l', 'richtig')), h('div.stat', badEl, h('div.l', 'daneben')), h('div.stat', progEl, h('div.l', 'Fortschritt')))),
@@ -342,7 +363,7 @@ function player(root, ctx, id) {
       else if (song.type === 'midi') await setupRoll();
       else return setupFile();
       exportBtn.hidden = false;
-      histBtn.hidden = false;
+      histBtn.hidden = false; heatBtn.hidden = song.type === 'midi';
       origBtn.hidden = !(library.remote && song.origType && song.origType !== song.type);
       editBtn.hidden = !(song.type === 'mxl' || song.type === 'musicxml');
       const all = steps.flatMap(s => s.notes.map(n => n.midi));
@@ -415,9 +436,9 @@ function player(root, ctx, id) {
     musicXmlText(song.data, song.type).then(t => { marks = scoreMarks(t); }).catch(() => { marks = null; });
 
     // eigener Cursor: Positionen einmal berechnen, danach nur noch verschieben (kein Neuzeichnen, kein weiches Scrollen)
-    const bar = h('div.sc-cursor'), meas = h('div.sc-measure');
-    let posList = cursorPositions(osmd), curSys = -1, curCi = -1, anim = 0;
-    const attach = () => { box.append(meas, bar); };
+    const bar = h('div.sc-cursor'), meas = h('div.sc-measure'), heatLayer = h('div.sc-heat');
+    let posList = cursorPositions(osmd), curSys = -1, curCi = -1, anim = 0, heatData = null, heatEls = [];
+    const attach = () => { box.append(heatLayer, meas, bar); };
     attach();
     const scrollTo = (y, smooth) => {
       cancelAnimationFrame(anim);
@@ -436,6 +457,7 @@ function player(root, ctx, id) {
         lastW = box.clientWidth;
         try { osmd.render(); } catch (e) { console.warn(e); }
         posList = cursorPositions(osmd); attach(); curSys = -1; curCi = -1;
+        if (heatData) view.heat(heatData);
         view.goto(pos, true);
       }, 250);
     });
@@ -462,6 +484,36 @@ function player(root, ctx, id) {
       },
       flash(cls) { bar.classList.remove('ok', 'bad'); void bar.offsetWidth; bar.classList.add(cls); },
       reset() { curSys = -1; curCi = -1; this.goto(0, true); },
+      // Heatmap: Takte einfärben, Notenköpfe markieren, Anmerkungen an die Takte schreiben (null = ausblenden)
+      heat(hm) {
+        heatLayer.innerHTML = '';
+        for (const g of heatEls) g.classList.remove('hm-bad', 'hm-slow');
+        heatEls = [];
+        heatData = hm;
+        box.classList.toggle('heat-on', !!hm);
+        if (!hm) return;
+        const firstOf = {};
+        posList.forEach((p, ci) => { if (p && p.mi != null && !(p.mi in firstOf)) firstOf[p.mi] = p; });
+        for (const [mi, x] of Object.entries(hm.m)) {
+          const p = firstOf[mi]; if (!p || !x.n) continue;
+          heatLayer.append(h('div.hm-rect', { style: { transform: `translate(${p.mx}px, ${p.top - 8}px)`, width: p.mw + 'px', height: (p.h + 16) + 'px', background: heatColor(x.score, 0.1 + 0.22 * x.score), borderColor: heatColor(x.score, 0.55) } }));
+          const notes = measureNotes(hm, mi, x, (lastInfo && lastInfo.fifths) < 0);
+          if (notes.length) {
+            const lab = h('button.hm-label', { style: { transform: `translate(${p.mx + 2}px, ${p.top - 30}px)`, maxWidth: Math.max(120, p.mw - 4) + 'px', borderColor: x.score >= 0.15 ? heatColor(x.score, 0.9) : 'hsla(35, 90%, 48%, .9)' }, title: notes.join(' · '),
+              onclick: e => { e.stopPropagation(); lab.classList.toggle('open'); } }, h('b', 'T. ' + (+mi + 1)), ' ' + notes.join(' · '));
+            heatLayer.append(lab);
+          }
+        }
+        for (const [k, c] of Object.entries(hm.e)) {
+          const [ci, midi, slow] = k.split(':'); const p = posList[+ci];
+          if (!p || !p.notes || c < 0.5) continue;
+          const n = p.notes.find(n => n.midi === +midi); if (!n) continue;
+          let g = null; try { g = n.g.getSVGGElement(); } catch {}
+          if (!g) continue;
+          if (slow && g.classList.contains('hm-bad')) continue;
+          g.classList.remove('hm-slow'); g.classList.add(slow ? 'hm-slow' : 'hm-bad'); heatEls.push(g);
+        }
+      },
       destroy() { ro.disconnect(); cancelAnimationFrame(anim); try { osmd.clear(); } catch {} }
     };
     view.reset();
@@ -513,7 +565,7 @@ function player(root, ctx, id) {
       raf = requestAnimationFrame(draw);
     };
     raf = requestAnimationFrame(draw);
-    view = { kind: 'roll', goto() {}, flash() {}, reset() { viewT = 0; }, destroy() { cancelAnimationFrame(raf); } };
+    view = { kind: 'roll', goto() {}, flash() {}, heat() {}, reset() { viewT = 0; }, destroy() { cancelAnimationFrame(raf); } };
   }
   let omrTimer = 0;
   function setupFile() {
@@ -648,7 +700,8 @@ function player(root, ctx, id) {
     audio.unlock();
     mode = 'wait';
     stats = { ok: 0, bad: 0 }; setNum(okEl, 0); setNum(badEl, 0);
-    rec = []; pedalEv = []; anyMidi = false;
+    rec = []; pedalEv = []; anyMidi = false; miss = [];
+    showHeat(null);
     rate = tempo; lastOwn = -1;
     pos = 0; view.reset();
     practiceBtn.innerHTML = ''; practiceBtn.append(icon('stop'), 'Beenden');
@@ -657,13 +710,16 @@ function player(root, ctx, id) {
     if (prefs.libMetro) startFreeMetro();
     enterStep();
   }
-  function enterStep() {
-    // Schritte ohne eigene Töne spielt die App selbst (andere Hand / Pausen) – im Rhythmus
+  function enterStep(flush = false) {
+    playTimer = null;
+    // Schritte ohne eigene Töne spielt die App selbst (andere Hand / Pausen) – im Rhythmus.
+    // flush: Spieler ist schneller → Begleit-Schritte überspringen, sofort zum nächsten eigenen Schritt
     while (pos < steps.length && !steps[pos].notes.some(mine)) {
       const s = steps[pos];
-      for (const n of s.notes) sound(n, audio.now + 0.01, n.dur / pace());
       const nxt = steps[pos + 1];
       pos++;
+      if (flush) continue;
+      for (const n of s.notes) sound(n, audio.now + 0.01, n.dur / pace());
       if (nxt) { view.goto(pos); setProgress(); playTimer = setTimeout(enterStep, Math.min(1500, (nxt.t - s.t) / pace() * 1000)); return; }
     }
     if (pos >= steps.length) return finish();
@@ -692,8 +748,16 @@ function player(root, ctx, id) {
     const k = Math.min(0.8, 1 - Math.exp(-dScore / 1.2));
     rate = Math.min(1.6, Math.max(0.3, rate * (1 - k) + Math.min(inst, rate * 1.8) * k));
   }
+  let lastDone = null; // Töne des zuletzt abgeschlossenen Schritts (Nachklang/Wiederanschlag nicht als Fehler werten)
   function onNote({ midi, vel, src }) {
     if (mode !== 'wait' || pos >= steps.length) return;
+    // Übergang läuft noch (Pause/Begleitung) – ist der Ton schon der nächste eigene? Dann sofort dorthin.
+    if (playTimer) {
+      let j = pos; while (j < steps.length && !steps[j].notes.some(mine)) j++;
+      if (j < steps.length && steps[j].notes.some(n => mine(n) && n.midi === midi)) { clearTimeout(playTimer); enterStep(true); }
+      else if (lastDone && lastDone.includes(midi)) return;
+      if (pos >= steps.length) return;
+    }
     const want = steps[pos].notes.filter(mine).map(n => n.midi);
     if (want.includes(midi) && !satisfied.has(midi)) {
       if (!rec[pos]) trackRate(pos, performance.now());
@@ -706,6 +770,7 @@ function player(root, ctx, id) {
       if (want.every(m => satisfied.has(m))) {
         view.flash('ok');
         const prev = steps[pos];
+        lastDone = want;
         pos++;
         const nxt = steps[pos];
         // sofort weiter – nur bei Pausen eine kurze rhythmische Andeutung
@@ -717,6 +782,12 @@ function player(root, ctx, id) {
       }
     } else if (!want.includes(midi)) {
       stats.bad++; setNum(badEl, stats.bad);
+      if (want.length) {
+        const open = want.filter(m => !satisfied.has(m));
+        const near = (open.length ? open : want).reduce((b, m) => Math.abs(m - midi) < Math.abs(b - midi) ? m : b);
+        const ms = miss[pos] || (miss[pos] = { n: 0, pairs: [] });
+        ms.n++; if (ms.pairs.length < 6) ms.pairs.push([midi, near]);
+      }
       if (showKb) kb.flash(midi, 'bad', 500);
       view.flash('bad');
       if (!showKb) { msg.textContent = `daneben: ${midiName(midi)} – gesucht: ${want.filter(m => !satisfied.has(m)).map(midiName).join(' ')}`; msg.className = 'msg bad'; clearTimeout(msg._t); msg._t = setTimeout(() => { if (mode === 'wait') { msg.textContent = ''; msg.className = 'msg muted'; } }, 1600); }
@@ -735,10 +806,13 @@ function player(root, ctx, id) {
     const entry = { d: Date.now(), acc, hand, set: Math.round(tempo * 100), part: Math.round(part * 100) / 100,
       pct: a.tempo ? a.tempo.pct : null, bpm: a.tempo ? a.tempo.bpm : null, steady: a.tempo ? a.tempo.steady : null,
       dyn: a.dyn ? a.dyn.score : null, ped: a.ped ? a.ped.score : null, sec: a.tempo ? a.tempo.seconds : null };
+    const heat = heatmap({ steps, rec, miss, own: mine });
+    heat.at = a.at;
+    if (view.kind === 'score') entry.heat = heat;
     const list = sessions[song.id] ? [...sessions[song.id]] : [];
     const prev = list.filter(e => e.hand === hand && e.part >= 0.9).slice(-1)[0];
     if (a.notes >= 12) { list.push(entry); sessions[song.id] = list.slice(-80); }
-    return { acc, a, entry, prev, complete, upTo: reached ? reached.mi + 1 : null };
+    return { acc, a, entry, prev, complete, heat, upTo: reached ? reached.mi + 1 : null };
   }
   function finish() {
     const r = evaluate(true);
@@ -761,6 +835,9 @@ function player(root, ctx, id) {
     const cmp = (cur, old, unit, better = 1) => old == null || cur == null ? '' : (cur - old) * better > 0 ? h('span.up', `▲ ${Math.abs(cur - old)}${unit} ggü. letztem Mal`) : cur === old ? h('span.muted', 'wie letztes Mal') : h('span.down', `▼ ${Math.abs(cur - old)}${unit} ggü. letztem Mal`);
     const items = list => h('ul.res-list', list.map(it => h('li' + (it.ok ? '.ok' : '.warn'), it.text)));
     const t = a.tempo;
+    const hm = r.heat && view.kind === 'score' ? Object.assign(mergeHeat([r.heat]), { at: r.heat.at }) : null;
+    if (hm) showHeat(hm);
+    const weak = hm ? Object.entries(hm.m).filter(([, x]) => x.score >= 0.25).sort((a, b) => b[1].score - a[1].score).slice(0, 5) : [];
     const content = [
       !r.complete ? h('div.info-box', `Abgebrochen in Takt ${r.upTo} – ausgewertet wird, was du bis dahin gespielt hast.`) : '',
       h('div.res-grid',
@@ -772,10 +849,25 @@ function player(root, ctx, id) {
       a.dyn ? h('div.res-sec', h('h4', 'Dynamik', a.dyn.score != null ? h('span.score', a.dyn.score + ' %') : ''), a.dyn.note ? h('p.muted', a.dyn.note) : '', items(a.dyn.items.slice(0, 7))) :
         h('div.res-sec', h('h4', 'Dynamik'), h('p.muted', anyMidi ? 'Zu wenige Töne für eine Auswertung.' : 'Lautstärke wird nur über MIDI vom Digitalpiano ausgewertet.')),
       a.ped ? h('div.res-sec', h('h4', 'Pedal', a.ped.score != null ? h('span.score', a.ped.score + ' %') : ''), a.ped.note ? h('p.muted', a.ped.note) : '', items(a.ped.items.slice(0, 6))) : '',
+      hm ? h('div.res-sec', h('h4', 'Was noch nicht sitzt'),
+        weak.length ? h('ul.res-list', weak.map(([mi, x]) => h('li.warn', h('b', `T. ${+mi + 1}: `), measureNotes(hm, mi, x, (lastInfo && lastInfo.fifths) < 0).join(' · ') || 'unsicher'))) : h('p.muted', 'Keine Problemstellen – alle Takte grün. 🎉'),
+        h('button.btn.ghost', { onclick: () => s.close() }, picon('heat'), 'Auf dem Notenblatt ansehen')) : '',
       h('div.res-sec', h('h4', 'Verlauf'), chart(sessions[song.id] || [], hand)),
       h('div.row', { style: { marginTop: '12px' } }, h('button.btn.primary', { onclick: () => { s.close(); startWait(); } }, icon('hand'), 'Nochmal üben'), h('button.btn.ghost', { onclick: () => s.close() }, 'Schließen'))
     ];
     const s = sheet(r.complete ? 'Auswertung' : 'Zwischenstand', content);
+  }
+  function showHeat(hm) {
+    if (!view || view.kind !== 'score') return;
+    view.heat(hm); heatBtn.classList.toggle('on', !!hm);
+    if (hm && mode === 'idle') { msg.textContent = 'Schwachstellen: grün = sitzt, gelb = wackelt, rot = sitzt noch nicht. Rote Notenköpfe = daneben gegriffen, orange = gezögert.'; msg.className = 'msg muted'; }
+  }
+  function toggleHeat() {
+    if (heatBtn.classList.contains('on')) return showHeat(null);
+    const list = (sessions[song.id] || []).filter(e => e.heat).reverse().slice(0, 5).map(e => e.heat);
+    if (!list.length) return toast('Noch keine Auswertung – übe das Stück einmal, dann siehst du hier, was noch nicht sitzt.');
+    const m = mergeHeat(list); m.at = list[0].at;
+    showHeat(m);
   }
   function historySheet() {
     const list = sessions[song.id] || [];

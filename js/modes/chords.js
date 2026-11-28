@@ -7,6 +7,7 @@ import { drawStaff, COLORS } from '../core/staff.js';
 import { CHORDS, VOICINGS, IV, IV_LABEL, ROOTS, NATURAL_ROOTS, transpose, pcOf, midiOf, noteName, rootSymbol, chordSymbol, matchChord, pick, pc } from '../core/music.js';
 import { persisted, bumpProgress } from '../core/store.js';
 import { record, addXP, pickAdaptive } from '../core/stats.js';
+import { chordTypeTip, chordDerivation, chordFingering } from '../core/tips.js';
 
 const LEVELS = {
   1: { name: 'Dur & Moll (weiße Tasten)', types: ['maj', 'min'], roots: NATURAL_ROOTS },
@@ -55,6 +56,17 @@ export default {
     const kb = new Keyboard({ from: 36, to: 84 });
     const stat = l => { const v = h('div.v', '0'); return [h('div.stat', v, h('div.l', l)), v]; };
     const [aEl, a] = stat('gegriffen'), [bEl, b] = stat('Serie'), [cEl, c] = stat('Quote');
+    const tipType = h('p.tip-txt'), tipDerive = h('div.tip-derive'), tipFinger = h('p.tip-txt.muted');
+    const tipCard = h('div.card.tip-card', h('h4', '💡 Tipp'), tipType, tipDerive, tipFinger);
+    // Herleitung mit den konkreten Tönen erst nach einem Fehlversuch / „Zeigen“ / Treffer
+    function tips(reveal) {
+      tipType.textContent = chordTypeTip(cur.type);
+      const n = VOICINGS[set.voicing] ? VOICINGS[set.voicing].forms[cur.type].length : CHORDS[cur.type].iv.length;
+      tipFinger.textContent = chordFingering(n, set.voicing);
+      tipDerive.innerHTML = '';
+      if (reveal) tipDerive.append(...chordDerivation(cur.root, cur.type).map((t, i) => h(i ? 'p.tip-txt' : 'p.tip-txt.tip-strong', t)));
+      else tipDerive.append(h('button.btn.ghost.small', { onclick: () => { if (firstTry && !locked) failOnce(); tips(true); } }, 'Herleitung zeigen'));
+    }
     const micNote = h('div.info-box', { hidden: true }, 'Akkorde lassen sich nur per MIDI erkennen – das Mikrofon hört nur einzelne Töne. Verbinde dein Digitalpiano oder nutze die Bildschirm-Klaviatur.');
 
     root.append(h('div.split',
@@ -68,6 +80,7 @@ export default {
       h('aside.side',
         h('div.card', h('h4', 'Diese Runde'), h('div.stats', aEl, bEl, cEl)),
         h('div.card', h('h4', 'So geht’s'), h('div.weak', { style: { marginTop: 0 } }, helpText())),
+        tipCard,
         micNote)));
 
     function helpText() {
@@ -107,6 +120,7 @@ export default {
       tones.innerHTML = '';
       setMsg(VOICINGS[set.voicing] ? 'Greife das ' + VOICINGS[set.voicing].name.split(' (')[0] + '-Voicing.' : 'Greife den Akkord.', 'muted');
       render(true);
+      tips(false);
       if (set.autoPlay) setTimeout(listen, 250);
     }
     function render(animate) {
@@ -152,6 +166,7 @@ export default {
       chips(null);
       if (set.display === 'staff') { symbol.hidden = false; name.hidden = false; }
       setMsg('So sieht er aus – jetzt du!', 'hint');
+      tips(true);
     }
     function failOnce() { firstTry = false; S.fails++; S.streak = 0; bumpProgress('chords', { total: 1 }); record('chords', keyOf(cur), { ok: false, xp: 0, label: chordSymbol(cur.root, cur.type) + (VOICINGS[set.voicing] ? ' · ' + VOICINGS[set.voicing].name.split(' (')[0] : '') }); stats(); }
 
@@ -171,6 +186,7 @@ export default {
         held.forEach(m => kb.flash(m, 'bad', 900));
         chips(new Set(held.map(pc)));
         const lowestWrong = set.voicing === 'root' && !r.missing?.length && !r.extra?.length;
+        tips(true);
         setMsg(lowestWrong ? 'Richtige Töne – aber der Grundton muss unten liegen.' :
           r.extra && r.extra.length ? 'Nicht ganz – ein Ton gehört nicht dazu.' : 'Fast – es fehlt noch etwas.', 'bad');
       }, 650);
@@ -187,6 +203,7 @@ export default {
       symbol.classList.add('ok');
       burst(symbol, { count: 18, spread: 110 });
       setMsg('Sauber gegriffen!', 'ok');
+      tips(true);
       if ([5, 10, 25, 50].includes(S.streak)) toast(`🔥 ${S.streak} Akkorde in Folge!`);
       stats();
       // nächster Akkord, sobald losgelassen (oder nach kurzer Zeit)

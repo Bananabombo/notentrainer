@@ -3,6 +3,7 @@ import { h, icon, burst, toast, segmented, toggle, field, setNum } from '../core
 import { input } from '../core/input.js';
 import { Keyboard } from '../core/keyboard.js';
 import { drawStaff, COLORS } from '../core/staff.js';
+import { clefTip, noteTip } from '../core/tips.js';
 import { LETTERS, SEMI, noteName, spellMidi } from '../core/music.js';
 import { persisted, bumpProgress, progress } from '../core/store.js';
 import { record, addXP, pickAdaptive, weakest, mastery } from '../core/stats.js';
@@ -36,6 +37,13 @@ export default {
     const [sStreakEl, sStreak] = stat('Serie');
     const [sTimeEl, sTime] = stat('Ø bis richtig');
     const [sBestEl, sBest] = stat('Rekord');
+    const tipClef = h('p.tip-txt'), tipNote = h('p.tip-txt.tip-strong');
+    const tipCard = h('div.card.tip-card', h('h4', '💡 Eselsbrücke'), tipClef, tipNote);
+    function tips(reveal) {
+      tipClef.textContent = clefTip(target.clef);
+      tipNote.textContent = reveal ? noteTip(target.clef, target.d, target.s.a, label(target).replace(/-?\d+$/, '')) : '';
+      tipNote.hidden = !reveal;
+    }
     const weak = h('div.weak');
 
     root.append(h('div.split',
@@ -46,7 +54,8 @@ export default {
           h('button.btn.primary', { onclick: skip }, 'Weiter', icon('skip'))),
         kbWrap),
       h('aside.side',
-        h('div.card', h('h4', 'Diese Runde'), h('div.stats', sAccEl, sStreakEl, sTimeEl, sBestEl), weak))));
+        h('div.card', h('h4', 'Diese Runde'), h('div.stats', sAccEl, sStreakEl, sTimeEl, sBestEl), weak),
+        tipCard)));
 
     ctx.setSettings(() => [
       field('Schlüssel', segmented([['treble', 'Violin'], ['bass', 'Bass'], ['grand', 'Beide']], set.clef, v => { set.clef = v; next(); })),
@@ -101,6 +110,7 @@ export default {
       paper.className = 'paper';
       setMsg('Spiel die angezeigte Note.', 'muted');
       render();
+      tips(false);
     }
     function skip() { if (!locked) { if (firstTry) { S.streak = 0; stats(); } next(); } }
     function showHint() {
@@ -110,6 +120,7 @@ export default {
       kb.mark(target.midi, 'hint');
       render('hint', null, 'pulse');
       setMsg('Das ist ' + label(target), 'hint');
+      tips(true);
     }
     function fail() {
       firstTry = false;
@@ -159,6 +170,7 @@ export default {
       paper.className = 'paper'; void paper.offsetWidth; paper.className = 'paper bad';
       render('ink', near ? pNote : null, '');
       setMsg(`${noteName(played.s)}${played.octave} – ${diff > 0 ? 'zu hoch' : 'zu tief'}`, 'bad');
+      tips(true);
       later(() => { if (!locked) { paper.className = 'paper'; render(hint ? 'hint' : 'ink', null, ''); } }, 1300);
     }
 

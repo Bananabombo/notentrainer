@@ -7,7 +7,7 @@ import { setNaming } from './core/music.js';
 import { initWake, ensure as ensureWake, release as releaseWake, wake } from './core/wake.js';
 import { onStats, activity, level, streakDays, todayStats, game, weakest } from './core/stats.js';
 
-export const VERSION = '0.6.2';
+export const VERSION = '0.7.0';
 
 const MODES = {
   notes:   { title: 'Noten lesen',   icon: 'note',   hue: 245, desc: 'Zufällige Noten im Violin- und Bassschlüssel erkennen und spielen.', load: () => import('./modes/notes.js') },
@@ -16,6 +16,7 @@ const MODES = {
   scales:  { title: 'Tonleitern',    icon: 'scale',  hue: 160, desc: 'Dur, Moll, Kirchentonarten und Pentatonik – Ton für Ton geführt.', load: () => import('./modes/scales.js') },
   improv:  { title: 'Improvisation', icon: 'wave',   hue: 25,  desc: 'Frei spielen über eine Begleitband – mit Live-Feedback zu jedem Ton.', load: () => import('./modes/improv.js') },
   jazz:    { title: 'Jazz',          icon: 'sax',    hue: 330, desc: 'Shell- und Rootless-Voicings, ii–V–I und Chord-Scales.', load: () => import('./modes/jazz.js') },
+  theory:  { title: 'Theorie',       icon: 'sparkle',   hue: 205, desc: 'Herleitungen und Tutorials: Intervalle, Tonleitern, Akkorde, Kadenzen – mit Aufgaben am Piano.', load: () => import('./modes/theory.js') },
   library: { title: 'Bibliothek',    icon: 'book',   hue: 48,  desc: 'Eigene Noten hochladen, anhören und im Warte-Modus mitspielen.', load: () => import('./modes/library.js') },
   stats:   { title: 'Fortschritt',   icon: 'chart',  hue: 130, desc: 'Statistik, Schwachstellen und Abzeichen.', hidden: true, load: () => import('./modes/stats.js') }
 };
