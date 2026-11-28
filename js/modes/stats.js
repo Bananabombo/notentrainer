@@ -1,6 +1,6 @@
 // Fortschritt: Level, Serie, Übungszeit, Beherrschung je Note/Akkord/Tonleiter, Schwachstellen, Abzeichen
 import { h, icon, segmented, toast } from '../core/ui.js';
-import { items, days, game, level, streakDays, todayStats, mastery, masteryLabel, weakest, BADGES, today } from '../core/stats.js';
+import { items, days, game, level, streakDays, todayStats, mastery, masteryLabel, weakest, BADGES, today, recentlyMastered } from '../core/stats.js';
 import { CIRCLE, noteName, SCALES } from '../core/music.js';
 import { go } from '../app.js';
 import { drawStaff } from '../core/staff.js';
@@ -48,7 +48,7 @@ export default {
 
     function renderAll() {
       body.innerHTML = '';
-      body.append(activityCard(), weakCard(), notesCard(), chordsCard(), scalesCard(), circleCard(), modesCard(), badgesCard());
+      body.append(activityCard(), masteredCard(), weakCard(), notesCard(), chordsCard(), scalesCard(), circleCard(), modesCard(), badgesCard());
     }
 
     // ---------- Aktivität: 30 Tage + Kalender ----------
@@ -80,9 +80,20 @@ export default {
         h('h4', { style: { marginTop: '18px' } }, 'Die letzten 20 Wochen'), cal);
     }
 
+    // ---------- Kürzlich gemeistert ----------
+    function masteredCard() {
+      const list = recentlyMastered(30);
+      if (!list.length) return '';
+      const KIND = { notes: 'Note', chords: 'Akkord', library: 'Stück', scales: 'Tonleiter', circle: 'Quiz' };
+      const ago = t => { const d = Math.floor((Date.now() - t) / 86400e3); return d === 0 ? 'heute' : d === 1 ? 'gestern' : `vor ${d} Tagen`; };
+      return h('section.card.st-card.wide', h('h4', `🏅 Gemeistert · ${list.length} in den letzten 30 Tagen`),
+        h('div.st-sub2', 'Diese Noten und Akkorde waren wackelig und sitzen jetzt sicher.'),
+        h('div.st-mastered', list.slice(0, 24).map(x => h('span.chip', '✓ ', (x.label || '').replace(' (Bass)', ' 𝄢'), h('small', `${KIND[x.mode] || ''} · ${ago(x.at)}`)))));
+    }
+
     // ---------- Schwachstellen ----------
     function weakCard() {
-      const wn = weakest('notes', 8), wc = weakest('chords', 8);
+      const wn = weakest('notes', 8).filter(w => w.m < 0.85), wc = weakest('chords', 8).filter(w => w.m < 0.85);
       const list = (mode, ws) => ws.length ? h('div.st-weak', ws.map(w => h('div.st-wrow',
         h('span.st-dot', { style: { background: mColor(w.m) } }), h('b', w.label || w.key),
         h('span.muted', `${Math.round(100 * w.ok / w.n)} % · Ø ${(w.ms / 1000 || 0).toFixed(1)} s · ${w.n}×`),
@@ -104,7 +115,7 @@ export default {
         (groups[clef] || (groups[clef] = [])).push({ k, d: +d, a: +a, it, mas: mastery(it) });
       }
       const tip = h('div.st-tip', 'Tippe auf eine Note für Details');
-      const info = n => `${(n.it.label || '').replace(' (Bass)', '')}: ${n.it.ok} von ${n.it.n} auf Anhieb richtig · Ø ${(n.it.ms / 1000 || 0).toFixed(1)} s · ${masteryLabel(n.mas)}` +
+      const info = n => `${(n.it.label || '').replace(' (Bass)', '')}: ${n.it.ok} von ${n.it.n} auf Anhieb richtig · Ø ${(n.it.ms / 1000 || 0).toFixed(1)} s · ${masteryLabel(n.mas)}` + (n.it.mastered ? ` · gemeistert am ${new Date(n.it.mastered).toLocaleDateString('de-DE')}` : '') +
         (n.mas != null && n.mas < 0.65 ? ' – kommt beim Üben öfter dran' : '');
       // als echte Noten auf dem System, Farbe = Beherrschung, darunter der Prozentwert
       const row = (clef, title) => {
@@ -117,7 +128,7 @@ export default {
           const el = h('div.staff.st-staff', { style: { maxWidth: W + 'px' } });
           const r = drawStaff(el, { clef, width: W, notes: ch.map(n => ({
             keys: [{ s: { l: n.d % 7, a: n.a }, octave: Math.floor(n.d / 7), forceAcc: n.a !== 0 }], dur: 'w',
-            color: mInk(n.mas), text: n.mas == null ? '–' : Math.round(n.mas * 100) + '%', textBold: n.mas != null && n.mas < 0.4, cls: 'st-nh' })) });
+            color: mInk(n.mas), text: n.mas == null ? '–' : (n.it.mastered > Date.now() - 14 * 86400e3 ? '★' : '') + Math.round(n.mas * 100) + '%', textBold: n.mas != null && n.mas < 0.4, cls: 'st-nh' })) });
           (r.vfNotes || []).forEach((vn, i) => {
             const g = vn._el; if (!g) return;
             const n = ch[i];

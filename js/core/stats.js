@@ -12,6 +12,8 @@ export const game = persisted('stats.game', { xp: 0, badges: {}, goal: 300, goal
 const listeners = new Set();
 export function onStats(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 const emit = ev => listeners.forEach(fn => { try { fn(ev); } catch (e) { console.error(e); } });
+/** Anzeigen neu zeichnen (z. B. nach dem Abgleich mit einem anderen Gerät) */
+export const refreshStats = () => emit({ refresh: true });
 
 export const today = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const dayObj = () => days[today()] || { xp: 0, ms: 0, ok: 0, total: 0, modes: {} };
@@ -45,9 +47,11 @@ export function masteryLabel(m) {
  */
 export function record(mode, key, r) {
   const now = Date.now();
+  let mastered = null;
   if (key != null) {
     const m = items[mode] || {};
     const it = m[key] || { n: 0, ok: 0, err: 0, acc: 0.5, ms: 0, box: 0, last: 0, due: 0 };
+    if (it.n >= 2 && mastery(it) < 0.45 && !it.gut) it.weak = 1; // bisher schon wackelig (auch ältere Daten)
     it.n++; r.ok ? it.ok++ : it.err++;
     it.acc = it.acc * 0.7 + (r.ok ? 1 : 0) * 0.3;
     if (r.ms && r.ms < 30000) it.ms = it.ms ? it.ms * 0.7 + r.ms * 0.3 : r.ms;
@@ -55,16 +59,31 @@ export function record(mode, key, r) {
     it.due = now + BOX_DUE[it.box];
     it.last = now;
     if (r.label) it.label = r.label;
+    // Fortschritt erkennen: was einmal wackelig war und jetzt sitzt, wird gefeiert
+    const mas = mastery(it);
+    if (mas < 0.45 && it.n >= 2) { it.weak = 1; delete it.gut; }
+    else if (it.weak && r.ok) {
+      if (mas >= 0.85 && it.n >= 4) { mastered = { mode, key, label: it.label || key, level: 'sitzt' }; delete it.weak; delete it.gut; it.mastered = now; }
+      else if (mas >= 0.65 && !it.gut) { it.gut = 1; mastered = { mode, key, label: it.label || key, level: 'gut' }; }
+    }
     m[key] = it;
     items[mode] = m;
   }
   // XP: Grundwert (Note 3, Akkord 6 …) für richtig beim ersten Versuch, +Tempo-Bonus, +Serien-Bonus
   const base = r.base || 3;
   let xp = r.xp ?? (r.ok ? base + (r.ms && r.ms < 1500 ? 2 : r.ms && r.ms < 3000 ? 1 : 0) + Math.min(3, Math.floor((r.streak || 0) / 10)) : 0);
-  return addXP(mode, xp, { ok: r.ok ? 1 : 0, total: 1, fast: r.ok && r.ms && r.ms < 1000, streak: r.streak });
+  if (mastered && mastered.level === 'sitzt') xp += 10;
+  return addXP(mode, xp, { ok: r.ok ? 1 : 0, total: 1, fast: r.ok && r.ms && r.ms < 1000, streak: r.streak, mastered });
 }
 
-export function addXP(mode, xp, { ok = 0, total = 0, fast = false, streak = 0 } = {}) {
+/** Kürzlich gemeistert (vorher wackelig, jetzt sicher) – neueste zuerst */
+export function recentlyMastered(days = 14) {
+  const since = Date.now() - days * 86400e3, out = [];
+  for (const [mode, m] of Object.entries(items)) for (const [key, it] of Object.entries(m || {})) if (it.mastered >= since) out.push({ mode, key, label: it.label || key, at: it.mastered, m: mastery(it) });
+  return out.sort((a, b) => b.at - a.at);
+}
+
+export function addXP(mode, xp, { ok = 0, total = 0, fast = false, streak = 0, mastered = null } = {}) {
   const before = level(game.xp).level;
   const d = dayObj();
   const goalBefore = d.xp >= game.goal;
@@ -77,7 +96,7 @@ export function addXP(mode, xp, { ok = 0, total = 0, fast = false, streak = 0 } 
   if (fast) game.fast = (game.fast || 0) + 1;
   if (streak > (game.bestRun || 0)) game.bestRun = streak;
   const lv = level(game.xp);
-  const ev = { mode, xp, level: lv, levelUp: lv.level > before, goalReached: !goalBefore && d.xp >= game.goal, badges: [] };
+  const ev = { mode, xp, level: lv, levelUp: lv.level > before, goalReached: !goalBefore && d.xp >= game.goal, badges: [], mastered };
   if (ev.goalReached) game.goalDays = (game.goalDays || 0) + 1;
   const s = streakDays();
   if (s > (game.bestStreak || 0)) game.bestStreak = s;

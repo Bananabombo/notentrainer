@@ -5,9 +5,9 @@ import { audio } from './core/audio.js';
 import { prefs, progress, account, library } from './core/store.js';
 import { setNaming } from './core/music.js';
 import { initWake, ensure as ensureWake, release as releaseWake, wake } from './core/wake.js';
-import { onStats, activity, level, streakDays, todayStats, game, weakest } from './core/stats.js';
+import { onStats, activity, level, streakDays, todayStats, game, weakest, refreshStats } from './core/stats.js';
 
-export const VERSION = '0.7.0';
+export const VERSION = '0.7.1';
 
 const MODES = {
   notes:   { title: 'Noten lesen',   icon: 'note',   hue: 245, desc: 'Zufällige Noten im Violin- und Bassschlüssel erkennen und spielen.', load: () => import('./modes/notes.js') },
@@ -43,6 +43,13 @@ export function go(hash, fromEl) {
   if (location.hash === hash) route(); else location.hash = hash;
 }
 const accountReady = account.init();
+// Neuer Stand von einem anderen Gerät: Zähler/Level neu zeichnen; Start- und Fortschrittsseite neu aufbauen
+account.on((a, ev) => {
+  if (ev !== 'remote') return;
+  refreshStats();
+  const m = parseHash().mode;
+  if (!m || m === 'stats') route();
+});
 async function route() {
   await Promise.race([accountReady, new Promise(r => setTimeout(r, 1500))]);
   const r = parseHash();
@@ -238,7 +245,20 @@ onStats(ev => {
   if (ev.levelUp) celebrate('⭐', `Level ${ev.level.level}!`, ev.level.name);
   if (ev.goalReached) celebrate('🎯', 'Tagesziel erreicht!', `${game.goal} XP heute – stark!`);
   for (const b of ev.badges || []) celebrate(b.icon, 'Neues Abzeichen', b.name + ' – ' + b.desc);
+  if (ev.mastered) masteredNote(ev.mastered);
 });
+// Rückmeldung, wenn etwas sitzt, das vorher wackelig war
+const KIND = { notes: 'Note', chords: 'Akkord', library: 'Stück', scales: 'Tonleiter', circle: 'Frage' };
+function masteredNote(m) {
+  const what = `${KIND[m.mode] || ''} ${m.label}`.trim();
+  if (m.level === 'sitzt') celebrate('🏅', 'Gemeistert!', `${what} sitzt jetzt – vorher war das noch wackelig. +10 XP`);
+  else {
+    const el = h('div.mastery-toast', h('span.mt-icon', '📈'), h('div', h('b', what), h('span', ' wird sicher – jetzt „gut“. Weiter so!')));
+    document.body.append(el);
+    requestAnimationFrame(() => el.classList.add('show'));
+    setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.remove(), 400); }, 3200);
+  }
+}
 // Feiern nacheinander zeigen, nicht übereinander
 const celQueue = [];
 let celBusy = false;

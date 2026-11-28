@@ -720,3 +720,11 @@ details.tip-box p { margin: 6px 0 2px; font-size: 13.5px; line-height: 1.5; }
 .th-nav { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 24px; }
 .th-kb { position: fixed; left: 0; right: 0; bottom: 0; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); background: color-mix(in srgb, var(--bg, #fff) 88%, transparent); backdrop-filter: blur(10px); border-top: 1px solid var(--line); z-index: 20; }
 .th-kb .kbd-svg { max-height: 17vh; }
+
+/* Fortschritt: gemeistert */
+.mastery-toast { position: fixed; left: 50%; top: 76px; transform: translate(-50%, -16px); display: flex; gap: 10px; align-items: center; padding: 10px 16px; border-radius: 14px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); border: 1.5px solid var(--ok); z-index: 61; opacity: 0; transition: opacity .3s var(--ease), transform .3s var(--ease); font-size: 14.5px; max-width: calc(100vw - 32px); }
+.mastery-toast.show { opacity: 1; transform: translate(-50%, 0); }
+.mastery-toast .mt-icon { font-size: 22px; }
+.st-mastered { display: flex; flex-wrap: wrap; gap: 8px; }
+.st-mastered .chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 99px; background: var(--ok-soft); color: var(--text); font-weight: 600; font-size: 13.5px; }
+.st-mastered .chip small { color: var(--muted); font-weight: 500; }

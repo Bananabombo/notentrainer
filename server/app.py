@@ -219,9 +219,17 @@ async def put_state(key: str, request: Request, user=Depends(current_user)):
     if len(raw) > 512 * 1024:
         raise HTTPException(413, "Zu groß")
     value = json.loads(raw)
+    # Konflikterkennung: der Client schickt den Server-Zeitstempel, auf dem seine Änderung beruht.
+    # Hat ein anderes Gerät inzwischen gespeichert, muss der Client erst zusammenführen (409).
+    base = request.headers.get("x-base")
+    if base is not None:
+        cur = q1("SELECT updated FROM state WHERE user_id=? AND key=?", user["id"], key)
+        if cur and int(base or 0) != cur["updated"]:
+            raise HTTPException(409, "Inzwischen geändert")
+    ts = now()
     q("INSERT INTO state VALUES (?,?,?,?) ON CONFLICT(user_id,key) DO UPDATE SET value=excluded.value, updated=excluded.updated",
-      user["id"], key, json.dumps(value), now())
-    return {"ok": True}
+      user["id"], key, json.dumps(value), ts)
+    return {"ok": True, "updated": ts}
 
 
 # ---------------------------------------------------------------- Bibliothek

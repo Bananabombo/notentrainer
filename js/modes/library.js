@@ -811,7 +811,12 @@ function player(root, ctx, id) {
     if (view.kind === 'score') entry.heat = heat;
     const list = sessions[song.id] ? [...sessions[song.id]] : [];
     const prev = list.filter(e => e.hand === hand && e.part >= 0.9).slice(-1)[0];
-    if (a.notes >= 12) { list.push(entry); sessions[song.id] = list.slice(-80); }
+    if (a.notes >= 12) {
+      list.push(entry);
+      // Heatmap-Details nur für die letzten Durchgänge aufheben (hält den Sync klein)
+      const keep = list.slice(-80);
+      sessions[song.id] = keep.map((e, i) => i < keep.length - 6 && e.heat ? (({ heat, ...rest }) => rest)(e) : e);
+    }
     return { acc, a, entry, prev, complete, heat, upTo: reached ? reached.mi + 1 : null };
   }
   function finish() {
