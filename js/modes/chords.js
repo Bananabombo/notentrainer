@@ -7,6 +7,7 @@ import { drawStaff, COLORS } from '../core/staff.js';
 import { CHORDS, VOICINGS, IV, IV_LABEL, ROOTS, NATURAL_ROOTS, transpose, pcOf, midiOf, noteName, rootSymbol, chordSymbol, matchChord, pick, pc } from '../core/music.js';
 import { persisted, bumpProgress } from '../core/store.js';
 import { record, addXP, pickAdaptive } from '../core/stats.js';
+import { go } from '../app.js';
 import { chordTypeTip, chordDerivation, chordFingering } from '../core/tips.js';
 
 const LEVELS = {
@@ -81,6 +82,7 @@ export default {
         h('div.card', h('h4', 'Diese Runde'), h('div.stats', aEl, bEl, cEl)),
         h('div.card', h('h4', 'So geht’s'), h('div.weak', { style: { marginTop: 0 } }, helpText())),
         tipCard,
+        h('button.btn.ghost', { style: { width: '100%' }, onclick: () => go('#/voicelead') }, icon('sparkle'), 'Stimmführung üben (Akkordfolgen)'),
         micNote)));
 
     function helpText() {

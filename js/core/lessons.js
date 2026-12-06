@@ -60,7 +60,7 @@ export const LESSONS = [
       { tip: 'Die 7. Stufe liegt immer einen Halbton unter dem Grundton – sie heißt **Leitton**, weil sie zum Grundton „hinzieht“.' },
       { task: { ask: 'Spiel **G-Dur** aufwärts (G bis G).', kind: 'seq', want: ['G', 'A', 'B', 'C', 'D', 'E', 'F#', 'G'] } },
       { task: { ask: 'Leite **F-Dur** selbst her und spiel es aufwärts. (Tipp: zwischen 3. und 4. Stufe muss ein Halbton liegen.)', kind: 'seq', want: ['F', 'G', 'A', 'Bb', 'C', 'D', 'E', 'F'] } },
-      { link: { to: '#/scales?t=major', label: 'Dur-Tonleitern üben' } }
+      { link: { to: '#/scales?t=major', label: 'Dur-Tonleitern üben (auch beidhändig und als Hanon-Übung)' } }
     ]
   },
   {
@@ -102,6 +102,21 @@ export const LESSONS = [
       { task: { ask: 'Greif **C-Dur in der 1. Umkehrung** (E ganz unten).', kind: 'chord', want: ['C', 'E', 'G'], bass: 'E' } },
       { task: { ask: 'Greif **F-Dur in der 2. Umkehrung** (C ganz unten).', kind: 'chord', want: ['F', 'A', 'C'], bass: 'C' } },
       { task: { ask: 'Greif **G-Dur** so, dass **H** der tiefste Ton ist.', kind: 'chord', want: ['G', 'B', 'D'], bass: 'B' } }
+    ]
+  },
+  {
+    id: 'voiceleading', title: 'Stimmführung', sub: 'Faule Sänger: Akkorde mit kleinsten Bewegungen verbinden',
+    blocks: [
+      { p: 'Stell dir vor, jeder Ton eines Akkords wird von einem eigenen Sänger gesungen – und alle Sänger sind **faul**. Beim Akkordwechsel will jeder so wenig wie möglich laufen. Daraus ergeben sich drei Regeln:' },
+      { p: '**1.** Gemeinsame Töne bleiben liegen. **2.** Die übrigen Stimmen gehen zum **nächstgelegenen** Ton des neuen Akkords – meist ein Halb- oder Ganztonschritt. **3.** Sprünge vermeiden – dafür wählt man die passende Umkehrung.' },
+      { ex: { notes: [['C4', 'E4', 'G4'], ['F4', 'A4', 'C5'], ['G4', 'B4', 'D5'], ['C4', 'E4', 'G4']], chord: true, caption: 'Unbequem: alle Akkorde in Grundstellung – die ganze Hand springt' } },
+      { ex: { notes: [['C4', 'E4', 'G4'], ['C4', 'F4', 'A4'], ['B3', 'D4', 'G4'], ['C4', 'E4', 'G4']], chord: true, caption: 'Faule Sänger: C bleibt liegen, E→F und G→A sind kleine Schritte' } },
+      { tip: 'So findest du die Umkehrung: Schau, welche Töne der neue Akkord mit dem alten gemeinsam hat – die bleiben. Für die anderen suchst du den nächsten Akkordton darüber oder darunter.' },
+      { p: 'Im Jazz gilt dasselbe mit Septakkorden: Bei **ii7 – V7 – Imaj7** sinkt die Septime jedes Akkords einen Halbton und wird zur Terz des nächsten. Dm7 (F-A-C-D) → G7 (F-G-H-D) → Cmaj7 (E-G-H-C): das C (Septime von Dm7) sinkt zum H, der Terz von G7 – und das F (Septime von G7) sinkt zum E, der Terz von Cmaj7. Die Hand bleibt fast auf der Stelle.' },
+      { ex: { notes: [['F4', 'A4', 'C5', 'D5'], ['F4', 'G4', 'B4', 'D5'], ['E4', 'G4', 'B4', 'C5']], chord: true, caption: 'Dm7 – G7 – Cmaj7 mit kleinsten Bewegungen' } },
+      { task: { ask: 'Du hältst **C-E-G**. Greif jetzt **a-Moll** so, dass zwei Töne liegen bleiben.', kind: 'chord', want: ['C', 'E', 'A'], bass: 'C' } },
+      { task: { ask: 'Du hältst **C-F-A** (F-Dur). Greif **G-Dur** mit kleinster Bewegung (tiefster Ton H).', kind: 'chord', want: ['G', 'B', 'D'], bass: 'B' } },
+      { link: { to: '#/voicelead', label: 'Stimmführung mit Akkordfolgen üben' } }
     ]
   },
   {

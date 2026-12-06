@@ -728,3 +728,16 @@ details.tip-box p { margin: 6px 0 2px; font-size: 13.5px; line-height: 1.5; }
 .st-mastered { display: flex; flex-wrap: wrap; gap: 8px; }
 .st-mastered .chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 99px; background: var(--ok-soft); color: var(--text); font-weight: 600; font-size: 13.5px; }
 .st-mastered .chip small { color: var(--muted); font-weight: 500; }
+
+/* Stimmführung */
+.vl-chips { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 10px; }
+.vl-chip { display: inline-flex; flex-direction: column; align-items: center; min-width: 58px; padding: 6px 10px; border-radius: 12px; background: var(--surface-2); border: 1.5px solid transparent; transition: all .25s var(--ease); }
+.vl-chip b { font-size: 16px; } .vl-chip small { color: var(--muted); font-size: 11.5px; }
+.vl-chip.cur { border-color: var(--accent); background: var(--accent-soft); transform: translateY(-2px); }
+.vl-chip.done { background: var(--ok-soft); }
+.vl-moves { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; min-height: 34px; margin: 8px 0; }
+.vl-move { padding: 6px 12px; border-radius: 10px; font-size: 14px; background: var(--surface-2); animation: fadeUp .35s calc(var(--i) * 60ms) var(--ease) both; }
+.vl-move small { display: block; color: var(--muted); font-size: 11.5px; text-align: center; }
+.vl-move.stay { background: var(--ok-soft); } .vl-move.step { background: var(--accent-soft); } .vl-move.jump { background: var(--bad-soft); }
+.vl-move.hint { outline: 1.5px dashed var(--warn); }
+.vl-rules { margin: 6px 0 0 18px; padding: 0; font-size: 13.5px; line-height: 1.55; }

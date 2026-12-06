@@ -5,8 +5,8 @@ import { CIRCLE, noteName, SCALES } from '../core/music.js';
 import { go } from '../app.js';
 import { drawStaff } from '../core/staff.js';
 
-const MODE_NAMES = { notes: 'Noten lesen', chords: 'Akkorde', circle: 'Quintenzirkel', scales: 'Tonleitern', improv: 'Improvisation', library: 'Bibliothek', theory: 'Theorie' };
-const MODE_HUE = { notes: 245, chords: 280, circle: 200, scales: 160, improv: 25, library: 48, theory: 205 };
+const MODE_NAMES = { notes: 'Noten lesen', chords: 'Akkorde', circle: 'Quintenzirkel', scales: 'Tonleitern', improv: 'Improvisation', library: 'Bibliothek', theory: 'Theorie', voicelead: 'Stimmführung' };
+const MODE_HUE = { notes: 245, chords: 280, circle: 200, scales: 160, improv: 25, library: 48, theory: 205, voicelead: 300 };
 const mColor = m => m == null ? 'var(--surface-3)' : `color-mix(in srgb, ${m >= 0.5 ? 'var(--ok)' : 'var(--bad)'} ${Math.round(Math.abs(m - 0.5) * 2 * 100)}%, var(--warn))`;
 // gleiche Skala als feste Farbe (für Notenköpfe im SVG): rot → orange → grün
 const mInk = m => {

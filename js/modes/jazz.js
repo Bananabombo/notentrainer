@@ -6,6 +6,7 @@ const ITEMS = [
   { title: 'Shell-Voicings', hue: 330, icon: 'chord', desc: 'Grundton, Terz und Septime – das Fundament jedes Jazz-Akkords.', to: '#/chords?voicing=shell&from=jazz' },
   { title: 'Rootless A', hue: 300, icon: 'chord', desc: 'Voicings ohne Grundton mit der Terz unten (3–5–7–9).', to: '#/chords?voicing=rootlessA&from=jazz' },
   { title: 'Rootless B', hue: 270, icon: 'chord', desc: 'Voicings ohne Grundton mit der Septime unten (7–9–3–5).', to: '#/chords?voicing=rootlessB&from=jazz' },
+  { title: 'Stimmführung ii–V–I', hue: 315, icon: 'chord', desc: 'Septakkorde verbinden: die Septime sinkt zur Terz des nächsten Akkords.', to: '#/voicelead?prog=ii_v_i7&from=jazz' },
   { title: 'Erweiterte Akkorde', hue: 250, icon: 'sparkle', desc: 'maj9, 13, 7♭9, 7♯9, 6/9 – Farben lesen und greifen.', to: '#/chords?level=5&voicing=any&from=jazz' },
   { title: 'ii – V – I in Dur', hue: 20, icon: 'wave', desc: 'Improvisiere über die wichtigste Kadenz – mit Chord-Scales.', to: '#/improv?style=jazz251&from=jazz' },
   { title: 'ii – V – i in Moll', hue: 5, icon: 'wave', desc: 'Halbvermindert, ♭9-Dominante und Moll-Sext – dunkel und schön.', to: '#/improv?style=jazzMinor&from=jazz' },
